@@ -4,7 +4,7 @@ Warmy Seed List — 核心业务逻辑
 所有敏感凭据通过参数传入，不依赖环境变量。
 API / CLI 调用方负责提供配置覆盖。
 """
-import json, os, re, smtplib
+import json, mimetypes, os, re, smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.base import MIMEBase
 from email.mime.text import MIMEText
@@ -139,21 +139,25 @@ def share_file_with_user(token, file_token, openid):
 
 # ─── SMTP ──────────────────────────────────────────────
 
-def send_email_smtp(filepath, filename, to_email, smtp_host, smtp_port, smtp_user, smtp_pass):
+def send_email_smtp(filepath, filename, to_email, smtp_host, smtp_port, smtp_user, smtp_pass,
+                    from_name=None, from_addr=None):
     if not to_email or not smtp_host or not smtp_user:
         return None
+    display_name = from_name or "Warmy Seed List"
+    display_addr = from_addr or smtp_user
     msg = MIMEMultipart()
-    msg["From"] = formataddr(("Warmy Seed List", smtp_user))
+    msg["From"] = formataddr((display_name, display_addr))
     msg["To"] = to_email
     msg["Subject"] = f"Warmy Seed List - {filename}"
     msg.attach(MIMEText(
-        f"Warmy Seed List 自动生成\n文件: {filename}\n"
-        f"时间: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n请查收附件。",
+        f"Warmy Seed List generated automatically\nFile: {filename}\n"
+        f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n\nPlease find the attachment.",
         "plain", "utf-8"
     ))
     with open(filepath, "rb") as f:
-        part = MIMEBase("application",
-                        "vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        maintype, subtype = content_type.split("/", 1)
+        part = MIMEBase(maintype, subtype)
         part.set_payload(f.read())
         encoders.encode_base64(part)
         part.add_header("Content-Disposition", f"attachment; filename={filename}")
@@ -230,13 +234,8 @@ def run(senders, target_email=None, target_openid=None, output_dir=None,
     """
     if not warmy_api_key or not warmy_holder_uid:
         return {"success": False, "results": [], "error": "缺少 Warmy API 配置"}
-    if not smtp_host or not smtp_user or not smtp_pass:
-        return {"success": False, "results": [], "error": "缺少 SMTP 配置"}
-    if not target_email:
-        return {"success": False, "results": [], "error": "缺少目标邮箱"}
-    if not feishu_app_id or not feishu_app_secret:
-        return {"success": False, "results": [], "error": "缺少飞书应用凭证"}
-
+    email_delivery_ready = bool(target_email and smtp_host and smtp_user and smtp_pass)
+    feishu_delivery_ready = bool(feishu_app_id and feishu_app_secret)
     output_dir = output_dir or os.path.expanduser("~/Desktop")
 
     # ── Step 1: Fetch from Warmy ──
@@ -269,39 +268,48 @@ def run(senders, target_email=None, target_openid=None, output_dir=None,
             continue
 
         results.append({"sender": sname, "split_id": sid, "count": cnt,
-                        "filepath": fp, "filename": fn, "emails": emails})
+                        "filepath": fp, "filename": fn, "emails": emails,
+                        "display_name": s.get("display_name") or sname,
+                        "display_addr": s.get("display_addr")})
 
     if not any(r.get("count", 0) for r in results):
         return {"success": False, "results": results, "error": "没有成功拉取的数据"}
 
     # ── Step 2: Upload to Feishu Drive ──
-    try:
-        token = get_tenant_token(feishu_app_id, feishu_app_secret)
-        for r in results:
-            if r.get("count", 0) == 0:
-                continue
-            ft, url = upload_file_to_drive(token, r["filepath"], r["filename"])
-            if target_openid:
-                try:
-                    share_file_with_user(token, ft, target_openid)
-                except Exception:
-                    pass
-            r["url"] = url
-    except Exception as e:
-        print(f"  ⚠️ 飞书上传跳过: {e}")
+    if feishu_app_id and feishu_app_secret:
+        try:
+            token = get_tenant_token(feishu_app_id, feishu_app_secret)
+            for r in results:
+                if r.get("count", 0) == 0:
+                    continue
+                ft, url = upload_file_to_drive(token, r["filepath"], r["filename"])
+                if target_openid:
+                    try:
+                        share_file_with_user(token, ft, target_openid)
+                    except Exception:
+                        pass
+                r["url"] = url
+        except Exception as e:
+            print(f"  ⚠️ 飞书上传跳过: {e}")
+            for r in results:
+                r["url"] = None
+    else:
+        print("  ℹ️ 未配置飞书应用，跳过云盘上传")
         for r in results:
             r["url"] = None
 
     # ── Step 3: Send email via SMTP ──
     sent_to = None
-    if target_email and smtp_host and smtp_user:
+    if email_delivery_ready:
         for r in results:
             if r.get("count", 0) == 0:
                 continue
             try:
                 sent = send_email_smtp(r["filepath"], r["filename"],
                                        target_email,
-                                       smtp_host, smtp_port, smtp_user, smtp_pass)
+                                       smtp_host, smtp_port, smtp_user, smtp_pass,
+                                       from_name=r.get("display_name"),
+                                       from_addr=r.get("display_addr"))
                 r["email_sent"] = sent
                 if sent:
                     sent_to = sent

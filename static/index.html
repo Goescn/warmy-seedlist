@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Warmy Seed List 控制面板</title>
+<title>Warmy Seed List Dashboard</title>
 <style>
   :root {
     --bg: #1a1b1e; --card: #25262b; --border: #373a40;
@@ -94,7 +94,7 @@
   .loading { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--text-dim); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.6s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  .test-result { margin-top: 8px; padding: 8px 12px; border-radius: 6px; font-size: 13px; display: none; }
+  .test-result { margin-top: 8px; padding: 8px 12px; border-radius: 6px; font-size: 13px; display: none; white-space: pre-wrap; }
   .test-result.pass { display: block; background: var(--green-bg); color: var(--green); border: 1px solid rgba(64,192,87,0.3); }
   .test-result.fail { display: block; background: var(--red-bg); color: var(--red); border: 1px solid rgba(250,82,82,0.3); }
   .test-result.loading-state { display: block; background: rgba(76,110,245,0.1); color: var(--accent); }
@@ -119,11 +119,15 @@
   .text-dim { color: var(--text-dim); }
   .text-sm { font-size: 12px; }
   .text-center { text-align: center; }
+  .user-meta { margin: -8px 0 12px 0; color: var(--text-dim); font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .user-meta .session-text { min-width: 0; overflow-wrap: anywhere; }
+  .logout-btn { padding: 4px 10px; font-size: 12px; flex: 0 0 auto; }
 </style>
 </head>
 <body>
 
-<h1>📊 Warmy Seed List <small class="text-dim text-sm">自动邮箱预热</small></h1>
+<h1>📊 Warmy Seed List <small class="text-dim text-sm">Seed email export</small></h1>
+<div id="user-meta" class="user-meta"></div>
 
 <!-- Toast -->
 <div id="toast" class="toast"></div>
@@ -134,11 +138,11 @@
 <div id="app-main">
 
   <!-- Step 1: Warmy -->
-  <div class="card">
+  <div class="card admin-only">
     <div class="section-title" onclick="toggleSection('sec-warmy')">
       <span class="arrow">▶</span>
-      <span>① Warmy API 凭证</span>
-      <span id="warmy-status" class="badge badge-red">未配置</span>
+      <span>1. Warmy API Credentials</span>
+      <span id="warmy-status" class="badge badge-red">Not set</span>
     </div>
     <div id="sec-warmy" class="section-body hidden">
       <div class="input-row">
@@ -147,159 +151,94 @@
       </div>
       <div class="input-row">
         <label>Holder UID</label>
-        <input id="warmy-holder-uid" placeholder="从 Warmy 获取" />
+        <input id="warmy-holder-uid" placeholder="Holder UID from Warmy" />
       </div>
       <div class="action-row">
-        <button class="btn btn-primary" onclick="saveWarmy()">💾 保存</button>
-        <button class="btn btn-test btn-sm" onclick="testWarmy()">🔍 测试连接</button>
+        <button class="btn btn-primary" onclick="saveWarmy()">💾 Save</button>
+        <button class="btn btn-test btn-sm" onclick="testWarmy()">🔍 Test</button>
       </div>
       <div id="warmy-test-result" class="test-result"></div>
     </div>
   </div>
 
-  <!-- Step 2: SMTP -->
-  <div class="card">
-    <div class="section-title" onclick="toggleSection('sec-smtp')">
-      <span class="arrow">▶</span>
-      <span>② SMTP 发信配置</span>
-      <span id="smtp-status" class="badge badge-red">未配置</span>
-    </div>
-    <div id="sec-smtp" class="section-body hidden">
-      <div class="input-row">
-        <label>发信邮箱 (From)</label>
-        <input id="smtp-user" placeholder="you@company.com" />
-      </div>
-      <div class="input-row">
-        <label>SMTP 密码 / 授权码</label>
-        <input id="smtp-password" type="password" placeholder="SMTP 密码或授权码" />
-      </div>
-      <div class="input-group-2">
-        <div class="input-row">
-          <label>SMTP 服务器</label>
-          <input id="smtp-host" placeholder="smtp.exmail.qq.com" />
-        </div>
-        <div class="input-row">
-          <label>端口</label>
-          <input id="smtp-port" type="number" placeholder="465" />
-        </div>
-      </div>
-      <div class="action-row">
-        <button class="btn btn-primary" onclick="saveSmtp()">💾 保存</button>
-        <button class="btn btn-test btn-sm" onclick="testSmtp()">📧 发送测试邮件</button>
-      </div>
-      <div id="smtp-test-result" class="test-result"></div>
-    </div>
-  </div>
-
-  <!-- Step 3: Feishu + Target Email -->
-  <div class="card">
-    <div class="section-title" onclick="toggleSection('sec-feishu')">
-      <span class="arrow">▶</span>
-      <span>③ 飞书 & 收件邮箱</span>
-      <span id="feishu-email-status" class="badge badge-red">未配置</span>
-    </div>
-    <div id="sec-feishu" class="section-body hidden">
-      <h3>飞书应用凭证（用于上传 Excel 到飞书云盘）</h3>
-      <div class="input-row">
-        <label>App ID</label>
-        <input id="feishu-app-id" placeholder="cli_..." />
-      </div>
-      <div class="input-row">
-        <label>App Secret</label>
-        <input id="feishu-app-secret" type="password" placeholder="飞书应用 App Secret" />
-      </div>
-      <div class="input-row">
-        <label>群机器人 Webhook URL <span class="text-dim">(可选，发送通知卡片)</span></label>
-        <input id="feishu-webhook-url" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." />
-      </div>
-      <hr style="border-color:var(--border);margin:10px 0;">
-      <h3>收件邮箱</h3>
-      <div class="input-row">
-        <label>接收 Seed List Excel 附件的邮箱</label>
-        <input id="target-email" type="email" placeholder="recipient@company.com" />
-        <div class="text-sm text-dim mt-8">文件会通过 SMTP 发送到此邮箱（附件形式）</div>
-      </div>
-      <div class="action-row">
-        <button class="btn btn-primary" onclick="saveFeishuAndEmail()">💾 保存</button>
-        <button class="btn btn-test btn-sm" onclick="testFeishu()">🔍 测试飞书</button>
-      </div>
-      <div id="feishu-test-result" class="test-result"></div>
-    </div>
-  </div>
-
-  <!-- Step 4: Split ID Groups -->
-  <div class="card">
+  <!-- Step 2: Split ID Groups -->
+  <div class="card admin-only">
     <div class="section-title" onclick="toggleSection('sec-groups')">
       <span class="arrow">▶</span>
-      <span>④ Warmy Split Groups</span>
-      <span id="groups-status" class="badge badge-red">0 个</span>
+      <span>2. Warmy Split Groups</span>
+      <span id="groups-status" class="badge badge-red">0</span>
     </div>
     <div id="sec-groups" class="section-body hidden">
-      <p class="text-dim text-sm mb-8">每个 Split Group 对应一个 Warmy 预热发送者。</p>
+      <p class="text-dim text-sm mb-8">Each Split Group maps to one Warmy sender.</p>
       <div class="flex gap-8 mb-8">
-        <input id="new-split-id" placeholder="Split ID（数字）" style="flex:1;" />
-        <input id="new-sender-name" placeholder="显示名称" style="flex:2;" />
-        <button class="btn btn-primary btn-sm" onclick="addGroup()">+ 添加</button>
+        <input id="new-split-id" placeholder="Split ID" style="flex:1;" />
+        <input id="new-sender-name" placeholder="Display name" style="flex:2;" />
+        <button class="btn btn-primary btn-sm" onclick="addGroup()">+ Add</button>
       </div>
       <div id="group-list"></div>
     </div>
   </div>
 
-  <!-- Step 5: Run & Schedule -->
+  <!-- Step 3: Users -->
+  <div class="card admin-only">
+    <div class="section-title" onclick="toggleSection('sec-users')">
+      <span class="arrow">▶</span>
+      <span>3. Download Users</span>
+      <span id="users-status" class="badge badge-dim">0</span>
+    </div>
+    <div id="sec-users" class="section-body hidden">
+      <div class="flex gap-8 mb-8">
+        <input id="new-username" placeholder="Username" style="flex:1;" />
+        <input id="new-password" type="password" placeholder="Password (at least 8 characters)" style="flex:1;" />
+        <button class="btn btn-primary btn-sm" onclick="createUser()">+ Create</button>
+      </div>
+      <div id="user-list"></div>
+    </div>
+  </div>
+
+  <!-- Step 4: Download -->
   <div class="card">
     <div class="section-title" onclick="toggleSection('sec-run')">
       <span class="arrow">▶</span>
-      <span>⑤ 立即运行 & 定时</span>
-      <span id="schedule-status" class="badge badge-dim">未启用</span>
+      <span>Download Seed List</span>
+      <span class="badge badge-green">Download</span>
     </div>
     <div id="sec-run" class="section-body hidden">
       <div class="flex gap-8 mb-8">
-        <input id="run-group-id" placeholder="指定 Group ID（留空=运行所有）" style="flex:2;" />
-        <input id="run-temp-email" placeholder="临时收件邮箱（可选）" style="flex:2;" />
-        <button id="btn-run" class="btn btn-success" onclick="triggerRun()">▶ 运行</button>
+        <input id="run-group-id" placeholder="Sender email/name or Split ID (blank = all saved groups)" style="flex:2;" />
+        <button id="btn-download" class="btn btn-success" onclick="downloadSeedlists()">⬇ Download Excel</button>
       </div>
+      <div class="input-group-2">
+        <div class="input-row">
+          <label>Tencent Enterprise Email</label>
+          <input id="self-email" type="email" placeholder="name@company.com" />
+        </div>
+        <div class="input-row">
+          <label>SMTP Password / App Password</label>
+          <input id="self-email-password" type="password" placeholder="Email SMTP password" />
+        </div>
+      </div>
+      <button id="btn-email-self" class="btn btn-outline" onclick="emailSeedlistsToSelf()">Send to My Email</button>
       <div id="run-status" class="text-sm text-dim mt-8 hidden">
-        <span class="loading"></span> 后台任务已启动，请稍后刷新日志查看结果...
-      </div>
-
-      <hr style="border-color:var(--border);margin:12px 0;">
-      <h3>定时调度</h3>
-      <div class="flex gap-8 flex-center mb-8">
-        <div id="schedule-toggle" class="toggle"></div>
-        <span class="text-sm">启用定时</span>
-      </div>
-      <div class="input-row">
-        <label>Cron 表达式 <span class="text-dim">(时区: Asia/Shanghai)</span></label>
-        <input id="cron-expr" value="0 12 * * 1" />
-      </div>
-      <div class="cron-presets">
-        <button data-cron="0 12 * * 1">每周一 12:00</button>
-        <button data-cron="0 12 * * 1,3,5">一/三/五 12:00</button>
-        <button data-cron="0 12 * * 1-5">工作日 12:00</button>
-        <button data-cron="0 9,12,15 * * 1-5">工作日 9/12/15点</button>
-        <button data-cron="0 8 * * 1">周一 08:00</button>
-        <button data-cron="0 */6 * * *">每 6 小时</button>
-      </div>
-      <button class="btn btn-primary mt-8" onclick="saveSchedule()">💾 保存调度</button>
-      <div class="text-dim text-sm mt-8">
-        💡 保存后，在 Railway 控制台创建一个 Cron Job 指向 <code>https://你的域名/api/fetch</code> 即可定时自动运行。
+        <span class="loading"></span> Processing, please wait...
       </div>
     </div>
   </div>
 
   <!-- Logs -->
-  <div class="card">
+  <div class="card admin-only">
     <div class="card-header">
-      <h2>📜 运行日志</h2>
-      <button class="btn btn-sm btn-outline" onclick="loadLogs()">🔄 刷新</button>
+      <h2>📜 Run Logs</h2>
+      <button class="btn btn-sm btn-outline" onclick="loadLogs()">🔄 Refresh</button>
     </div>
-    <div id="log-panel">点击「刷新」加载最后一次运行日志...</div>
+    <div id="log-panel">Click Refresh to load the latest run log...</div>
   </div>
 </div>
 
 <script>
 const API = '';
 let config = null, status = null;
+let currentUser = null;
 
 let toastTimer = null;
 function toast(msg, type = 'info') {
@@ -317,7 +256,48 @@ function toggleSection(id) {
 }
 
 // ─── Load ─────────────────────────────────────────────
-async function loadAll() { await loadStatus(); await loadConfig(); await loadLogs(); }
+async function loadAll(opts = {}) {
+  const snapshot = opts.preserveForm ? captureFormValues() : null;
+  await loadMe();
+  await loadStatus();
+  if (isAdmin()) {
+    await loadConfig({ skipRestore: true });
+    await loadUsers();
+    await loadLogs();
+  }
+  if (snapshot) restoreFormValues(snapshot);
+}
+
+async function loadMe() {
+  try { const r = await fetch(API + '/api/me'); currentUser = await r.json(); }
+  catch(e) { currentUser = null; }
+  renderAuthUI();
+}
+
+function isAdmin() { return currentUser?.role === 'admin'; }
+
+function renderAuthUI() {
+  const meta = document.getElementById('user-meta');
+  if (currentUser) {
+    meta.innerHTML = `
+      <span class="session-text">Signed in as ${esc(currentUser.username)} · ${currentUser.role === 'admin' ? 'Admin' : 'Download user'}</span>
+      <button class="btn btn-outline logout-btn" onclick="logout()">Logout</button>
+    `;
+  } else {
+    meta.textContent = '';
+  }
+  document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !isAdmin()));
+}
+
+async function logout() {
+  try {
+    await fetch(API + '/logout', {
+      headers: { Authorization: 'Basic ' + btoa('logout:logout') },
+      cache: 'no-store'
+    });
+  } catch (_) {}
+  window.location.href = API + '/logout';
+}
 
 async function loadStatus() {
   try { const r = await fetch(API + '/api/config/status'); status = await r.json(); }
@@ -325,127 +305,147 @@ async function loadStatus() {
   renderStatusBar();
 }
 
-async function loadConfig() {
+async function loadConfig(opts = {}) {
+  if (!isAdmin()) return;
+  const snapshot = opts.preserveForm ? captureFormValues() : null;
   try { const r = await fetch(API + '/api/config'); config = await r.json(); }
   catch(e) { config = null; return; }
   renderConfig();
+  if (snapshot && !opts.skipRestore) restoreFormValues(snapshot);
+}
+
+function captureFormValues() {
+  const ids = [
+    'warmy-api-key', 'warmy-holder-uid',
+    'new-split-id', 'new-sender-name',
+    'run-group-id', 'new-username', 'new-password',
+    'self-email', 'self-email-password'
+  ];
+  return Object.fromEntries(ids.map(id => {
+    const el = document.getElementById(id);
+    return [id, el ? el.value : ''];
+  }));
+}
+
+function restoreFormValues(snapshot) {
+  Object.entries(snapshot || {}).forEach(([id, value]) => {
+    const el = document.getElementById(id);
+    if (el) el.value = value;
+  });
+}
+
+function setInputValue(id, value) {
+  const el = document.getElementById(id);
+  if (el) el.value = value;
 }
 
 function renderStatusBar() {
-  if (!status) { document.getElementById('status-bar').innerHTML = '<span class="badge badge-red">无法连接服务器</span>'; return; }
+  if (!status) { document.getElementById('status-bar').innerHTML = '<span class="badge badge-red">Server unavailable</span>'; return; }
   const items = [
     { label: 'Warmy', ok: status.warmy_ready },
-    { label: 'SMTP', ok: status.smtp_ready },
-    { label: '飞书', ok: status.feishu_ready },
-    { label: '邮箱', ok: status.email_set },
-    { label: 'Groups', ok: status.groups_count > 0, text: `${status.groups_count} 个` },
-    { label: '就绪', ok: status.ready, text: status.ready ? '✅ 可以运行' : '⚠️ 缺少配置' },
+    { label: 'Download', ok: status.ready, text: status.ready ? '✅ Ready' : '❌ Not ready' },
+    { label: 'Groups', ok: status.groups_count > 0, text: `${status.groups_count}` },
+    { label: 'Status', ok: status.ready, text: status.ready ? '✅ Enter sender or use saved groups' : '⚠️ Ask admin to enable a one-time download' },
   ];
   document.getElementById('status-bar').innerHTML = items.map(i =>
-    `<div class="status-item"><div class="label">${i.label}</div><div class="value ${i.ok ? 'ok' : 'no'}">${i.text || (i.ok ? '✅ 已配置' : '❌ 未配置')}</div></div>`
+    `<div class="status-item"><div class="label">${i.label}</div><div class="value ${i.ok ? 'ok' : 'no'}">${i.text || (i.ok ? '✅ Set' : '❌ Not set')}</div></div>`
   ).join('');
 }
 
 function renderConfig() {
   if (!config) return;
   const w = config.warmy || {};
-  document.getElementById('warmy-api-key').value = '';
-  document.getElementById('warmy-holder-uid').value = '';
+  setInputValue('warmy-api-key', '');
+  setInputValue('warmy-holder-uid', '');
   const wb = document.getElementById('warmy-status');
-  wb.textContent = w.has_api_key ? '已配置' : '未配置';
+  wb.textContent = w.has_api_key ? 'Set' : 'Not set';
   wb.className = w.has_api_key ? 'badge badge-green' : 'badge badge-red';
-
-  const s = config.smtp || {};
-  document.getElementById('smtp-host').value = s.host || '';
-  document.getElementById('smtp-port').value = s.port || 465;
-  document.getElementById('smtp-user').value = s.user || '';
-  document.getElementById('smtp-password').value = '';
-  const sb = document.getElementById('smtp-status');
-  const smtpOk = s.host && s.user && s.has_password;
-  sb.textContent = smtpOk ? '已配置' : '未配置';
-  sb.className = smtpOk ? 'badge badge-green' : 'badge badge-red';
-
-  const f = config.feishu || {};
-  document.getElementById('feishu-app-id').value = f.has_app_id ? '(已设置)' : '';
-  document.getElementById('feishu-app-secret').value = '';
-  document.getElementById('feishu-webhook-url').value = f.webhook_url || '';
-  document.getElementById('target-email').value = config.target_email || '';
-  const fe = document.getElementById('feishu-email-status');
-  const feOk = f.has_app_id && f.has_app_secret && config.target_email;
-  fe.textContent = feOk ? '已配置' : '未配置';
-  fe.className = feOk ? 'badge badge-green' : 'badge badge-red';
-
   renderGroupList();
-
-  const sc = config.schedule || {};
-  const sBadge = document.getElementById('schedule-status');
-  const st = document.getElementById('schedule-toggle');
-  st.classList.toggle('active', sc.enabled === true);
-  document.getElementById('cron-expr').value = sc.cron_expr || '0 12 * * 1';
-  sBadge.textContent = sc.enabled ? sc.cron_expr : '未启用';
-  sBadge.className = sc.enabled ? 'badge badge-green' : 'badge badge-dim';
-  document.querySelectorAll('.cron-presets button').forEach(b => {
-    b.classList.toggle('active', b.dataset.cron === sc.cron_expr);
-  });
-  st.onclick = function() { this.classList.toggle('active'); };
 }
 
 function renderGroupList() {
   const list = document.getElementById('group-list');
   const groups = config?.groups || [];
   const gb = document.getElementById('groups-status');
-  gb.textContent = `${groups.length} 个`;
+  gb.textContent = `${groups.length}`;
   gb.className = groups.length > 0 ? 'badge badge-green' : 'badge badge-red';
-  if (!groups.length) { list.innerHTML = '<div class="text-dim text-sm">暂无 Split Group，在上方添加。</div>'; return; }
+  if (!groups.length) { list.innerHTML = '<div class="text-dim text-sm">No Split Groups yet. Add one above.</div>'; return; }
   list.innerHTML = groups.map((g,i) => `
     <div class="group-row">
       <div class="toggle ${g.enabled?'active':''}" onclick="toggleGroup(${i})"></div>
       <div class="group-info"><div class="group-name">${esc(g.name)}</div><div class="group-id">Split ID: ${esc(g.split_id)}</div></div>
-      <button class="btn btn-sm btn-danger" onclick="removeGroup('${esc(g.split_id)}')">删除</button>
+      <button class="btn btn-sm btn-danger" onclick="removeGroup('${esc(g.split_id)}')">Delete</button>
     </div>
   `).join('');
+}
+
+async function loadUsers() {
+  if (!isAdmin()) return;
+  const list = document.getElementById('user-list');
+  const badge = document.getElementById('users-status');
+  try {
+    const r = await fetch(API+'/api/users');
+    const data = await r.json();
+    const users = data.users || [];
+    badge.textContent = `${users.length}`;
+    badge.className = users.length ? 'badge badge-green' : 'badge badge-dim';
+    if (!users.length) {
+      list.innerHTML = '<div class="text-dim text-sm">No download users yet.</div>';
+      return;
+    }
+    list.innerHTML = users.map(u => `
+      <div class="group-row">
+        <div class="group-info"><div class="group-name">${esc(u.username)}</div><div class="group-id">Role: download user</div></div>
+        <button class="btn btn-sm btn-danger" onclick="deleteUser('${esc(u.username)}')">Delete</button>
+      </div>
+    `).join('');
+  } catch(e) {
+    list.innerHTML = '<div class="text-dim text-sm">Failed to load users.</div>';
+  }
 }
 
 function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
 // ─── Save ─────────────────────────────────────────────
 async function saveWarmy() {
+  const snapshot = captureFormValues();
   const api_key = document.getElementById('warmy-api-key').value.trim();
   const holder_uid = document.getElementById('warmy-holder-uid').value.trim();
-  if (!api_key || !holder_uid) { toast('请填写 API Key 和 Holder UID', 'error'); return; }
+  if (!api_key || !holder_uid) { toast('Please enter API Key and Holder UID', 'error'); return; }
   const r = await fetch(API + '/api/config/warmy', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({api_key,holder_uid}) });
-  if (r.ok) { toast('Warmy 已保存 ✅'); await loadAll(); } else toast('保存失败', 'error');
-}
-
-async function saveSmtp() {
-  const host = document.getElementById('smtp-host').value.trim();
-  const port = parseInt(document.getElementById('smtp-port').value) || 465;
-  const user = document.getElementById('smtp-user').value.trim();
-  const password = document.getElementById('smtp-password').value;
-  if (!host||!user||!password) { toast('请填写完整 SMTP 信息', 'error'); return; }
-  const r = await fetch(API+'/api/config/smtp', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({host,port,user,password}) });
-  if (r.ok) { toast('SMTP 已保存 ✅'); await loadAll(); } else toast('保存失败', 'error');
-}
-
-async function saveFeishuAndEmail() {
-  const app_id = document.getElementById('feishu-app-id').value.trim();
-  let app_secret = document.getElementById('feishu-app-secret').value;
-  const webhook_url = document.getElementById('feishu-webhook-url').value.trim();
-  const email = document.getElementById('target-email').value.trim();
-  if (!app_secret && config?.feishu?.has_app_secret) app_secret = '__keep__';
-  if (!email) { toast('请填写目标邮箱', 'error'); return; }
-  await fetch(API+'/api/config/feishu', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({app_id,app_secret,webhook_url}) });
-  await fetch(API+'/api/config/target-email', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email}) });
-  toast('已保存 ✅'); await loadAll();
+  if (r.ok) { toast('Warmy saved ✅'); await loadAll({ preserveForm: true }); restoreFormValues(snapshot); } else toast('Save failed', 'error');
 }
 
 async function addGroup() {
   const split_id = document.getElementById('new-split-id').value.trim();
   const name = document.getElementById('new-sender-name').value.trim();
-  if (!split_id) { toast('请输入 Split ID', 'error'); return; }
+  if (!split_id) { toast('Please enter a Split ID', 'error'); return; }
   const r = await fetch(API+'/api/config/groups', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({split_id, name:name||'group_'+split_id, enabled:true}) });
-  if (r.ok) { toast('已添加 ✅'); document.getElementById('new-split-id').value=''; document.getElementById('new-sender-name').value=''; await loadConfig(); }
-  else toast('添加失败', 'error');
+  if (r.ok) { toast('Added ✅'); document.getElementById('new-split-id').value=''; document.getElementById('new-sender-name').value=''; await loadConfig(); }
+  else toast('Add failed', 'error');
+}
+
+async function createUser() {
+  const username = document.getElementById('new-username').value.trim();
+  const password = document.getElementById('new-password').value;
+  if (!username || !password) { toast('Please enter username and password', 'error'); return; }
+  const r = await fetch(API+'/api/users', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username,password}) });
+  const data = await r.json();
+  if (r.ok) {
+    toast('User created ✅');
+    document.getElementById('new-username').value = '';
+    document.getElementById('new-password').value = '';
+    await loadUsers();
+  } else {
+    toast('Create failed: ' + (data.detail || 'Error'), 'error');
+  }
+}
+
+async function deleteUser(username) {
+  if (!confirm(`Delete user ${username}?`)) return;
+  const r = await fetch(API+'/api/users/'+encodeURIComponent(username), { method:'DELETE' });
+  if (r.ok) { toast('Deleted'); await loadUsers(); }
+  else toast('Delete failed', 'error');
 }
 
 async function toggleGroup(i) {
@@ -456,96 +456,147 @@ async function toggleGroup(i) {
 }
 
 async function removeGroup(id) {
-  if (!confirm(`删除 Split ${id}?`)) return;
+  if (!confirm(`Delete Split ${id}?`)) return;
   await fetch(API+'/api/config/groups/'+id, { method:'DELETE' });
-  toast('已删除'); await loadConfig();
-}
-
-async function saveSchedule() {
-  const enabled = document.getElementById('schedule-toggle').classList.contains('active');
-  const cron_expr = document.getElementById('cron-expr').value.trim();
-  const r = await fetch(API+'/api/config/schedule', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({enabled,cron_expr,timezone:'Asia/Shanghai'}) });
-  if (r.ok) { toast('调度已保存 ✅'); await loadConfig(); } else toast('保存失败', 'error');
+  toast('Deleted'); await loadConfig();
 }
 
 // ─── Test Functions ───────────────────────────────────
 async function showTestResult(elId, promise) {
+  const snapshot = captureFormValues();
   const el = document.getElementById(elId);
   el.className = 'test-result loading-state';
-  el.textContent = '⏳ 测试中...';
+  el.textContent = '⏳ Testing...';
   try {
     const r = await promise;
     const data = await r.json();
-    if (data.ok) { el.className = 'test-result pass'; el.textContent = '✅ ' + (data.message || '测试通过'); }
-    else { el.className = 'test-result fail'; el.textContent = '❌ ' + (data.error || '测试失败'); }
+    if (data.ok) { el.className = 'test-result pass'; el.textContent = '✅ ' + (data.message || 'Test passed'); }
+    else { el.className = 'test-result fail'; el.textContent = formatTestError(data); }
   } catch(e) {
     el.className = 'test-result fail';
-    el.textContent = '❌ 请求失败: ' + e.message;
+    el.textContent = '❌ Request failed: ' + e.message;
+  } finally {
+    restoreFormValues(snapshot);
   }
+}
+
+function formatTestError(data) {
+  if (!data) return '❌ Test failed';
+  const detail = typeof data.detail === 'string' ? data.detail : '';
+  if (data.reason || data.suggestion || data.detail) {
+    return [
+      '❌ ' + (data.reason || data.error || detail || 'Test failed'),
+      detail ? 'Details: ' + detail : '',
+      data.suggestion ? 'Suggestion: ' + data.suggestion : ''
+    ].filter(Boolean).join('\n');
+  }
+  return '❌ ' + (data.error || detail || 'Test failed');
 }
 
 function getCurrentWarmy() {
   return { api_key: document.getElementById('warmy-api-key').value.trim(), holder_uid: document.getElementById('warmy-holder-uid').value.trim() };
 }
-function getCurrentSmtp() {
-  return { host: document.getElementById('smtp-host').value.trim(), port: parseInt(document.getElementById('smtp-port').value)||465, user: document.getElementById('smtp-user').value.trim(), password: document.getElementById('smtp-password').value };
-}
-function getCurrentFeishu() {
-  const s = document.getElementById('feishu-app-secret').value;
-  return { app_id: document.getElementById('feishu-app-id').value.trim(), app_secret: s || '__keep__', webhook_url: document.getElementById('feishu-webhook-url').value.trim() };
-}
 
 function testWarmy() {
   const w = getCurrentWarmy();
-  if (!w.api_key || !w.holder_uid) { toast('请先填写 API Key 和 Holder UID', 'error'); return; }
+  if (!w.api_key || !w.holder_uid) { toast('Please enter API Key and Holder UID first', 'error'); return; }
   showTestResult('warmy-test-result', fetch(API+'/api/test/warmy', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(w) }));
 }
-function testSmtp() {
-  const s = getCurrentSmtp();
-  if (!s.host || !s.user || !s.password) { toast('请先填写 SMTP 信息', 'error'); return; }
-  showTestResult('smtp-test-result', fetch(API+'/api/test/smtp', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(s) }));
-}
-function testFeishu() {
-  const f = getCurrentFeishu();
-  if (!f.app_id || !f.app_secret) { toast('请先填写飞书 App ID 和 Secret', 'error'); return; }
-  showTestResult('feishu-test-result', fetch(API+'/api/test/feishu', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(f) }));
+// ─── Run ──────────────────────────────────────────────
+function filenameFromDisposition(header) {
+  const fallback = 'warmy_seedlist.xlsx';
+  if (!header) return fallback;
+  const utf = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf) return decodeURIComponent(utf[1]);
+  const plain = header.match(/filename="?([^"]+)"?/i);
+  return plain ? plain[1] : fallback;
 }
 
-// ─── Run ──────────────────────────────────────────────
-async function triggerRun() {
-  if (!status?.ready) { toast('配置不完整，请先完成所有配置项', 'error'); return; }
-  document.getElementById('btn-run').disabled = true;
+async function downloadSeedlists() {
+  if (!status?.ready) { toast('Warmy setup is missing. Download is not available yet.', 'error'); return; }
+  const btn = document.getElementById('btn-download');
+  btn.disabled = true;
   document.getElementById('run-status').classList.remove('hidden');
   try {
     const groupId = document.getElementById('run-group-id').value.trim() || null;
-    const tempEmail = document.getElementById('run-temp-email').value.trim() || null;
-    const r = await fetch(API+'/api/fetch', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({group_id:groupId,target_email:tempEmail}) });
-    const data = await r.json();
-    if (r.ok) toast('✅ '+(data.message||'任务已启动'));
-    else toast('❌ '+(data.detail||'错误'), 'error');
-  } catch(e) { toast('启动失败: '+e.message, 'error'); }
-  document.getElementById('btn-run').disabled = false;
+    const r = await fetch(API+'/api/download', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({group_id:groupId})
+    });
+    if (!r.ok) {
+      let message = 'Download failed';
+      try {
+        const data = await r.json();
+        message = data.detail || data.error || message;
+      } catch (_) {}
+      toast('❌ ' + message, 'error');
+      return;
+    }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filenameFromDisposition(r.headers.get('content-disposition'));
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast('✅ Download started');
+    await loadStatus();
+    if (isAdmin()) await loadConfig();
+  } catch(e) {
+    toast('Download failed: '+e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    document.getElementById('run-status').classList.add('hidden');
+  }
 }
 
-// ─── Cron presets ─────────────────────────────────────
-document.querySelectorAll('.cron-presets button').forEach(b => {
-  b.onclick = () => {
-    document.querySelectorAll('.cron-presets button').forEach(x => x.classList.remove('active'));
-    b.classList.add('active');
-    document.getElementById('cron-expr').value = b.dataset.cron;
-  };
-});
+async function emailSeedlistsToSelf() {
+  if (!status?.ready) { toast('Warmy setup is missing. Email delivery is not available yet.', 'error'); return; }
+  const email = document.getElementById('self-email').value.trim();
+  const password = document.getElementById('self-email-password').value;
+  if (!email || !password) { toast('Please enter your Tencent Enterprise email and SMTP password', 'error'); return; }
+
+  const btn = document.getElementById('btn-email-self');
+  btn.disabled = true;
+  document.getElementById('run-status').classList.remove('hidden');
+  try {
+    const groupId = document.getElementById('run-group-id').value.trim() || null;
+    const r = await fetch(API+'/api/email-self', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email,password,group_id:groupId})
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      toast('❌ ' + (data.detail || data.error || 'Email delivery failed'), 'error');
+      return;
+    }
+    toast('✅ ' + (data.message || 'Email sent'));
+    document.getElementById('self-email-password').value = '';
+    await loadStatus();
+    if (isAdmin()) await loadConfig();
+  } catch(e) {
+    toast('Email delivery failed: '+e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    document.getElementById('run-status').classList.add('hidden');
+  }
+}
 
 // ─── Logs ─────────────────────────────────────────────
 async function loadLogs() {
-  const panel = document.getElementById('log-panel'); panel.textContent = '加载中...';
-  try { const r = await fetch(API+'/api/logs/latest'); const d = await r.json(); panel.textContent = d.content||'暂无运行日志'; }
-  catch(e) { panel.textContent = '加载失败: '+e.message; }
+  if (!isAdmin()) return;
+  const panel = document.getElementById('log-panel'); panel.textContent = 'Loading...';
+  try { const r = await fetch(API+'/api/logs/latest'); const d = await r.json(); panel.textContent = d.content||'No run logs yet'; }
+  catch(e) { panel.textContent = 'Failed to load: '+e.message; }
 }
 
 // ─── Init ─────────────────────────────────────────────
 loadAll();
-setInterval(() => { if (!document.hidden) loadLogs(); }, 15000);
+setInterval(() => { if (!document.hidden && isAdmin()) loadLogs(); }, 15000);
 </script>
 </body>
 </html>
