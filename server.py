@@ -742,13 +742,6 @@ def record_download(username, groups, results, delivery):
         return
 
 
-def consume_download_credentials():
-    cfg = load_config()
-    cfg.setdefault("warmy", {})
-    cfg["warmy"]["holder_uid"] = ""
-    save_config(cfg)
-
-
 @app.post("/api/download")
 async def download_seedlists(req: FetchRequest, request: Request):
     cfg = load_config()
@@ -774,7 +767,6 @@ async def download_seedlists(req: FetchRequest, request: Request):
 
     artifact = package_seedlist_files(results, out_dir, ts)
     record_download(request.state.username, groups, results, "download")
-    consume_download_credentials()
 
     return FileResponse(artifact["filepath"], media_type=artifact["media_type"], filename=artifact["filename"])
 
@@ -824,7 +816,6 @@ async def email_seedlists_to_self(req: EmailSelfRequest, request: Request):
         raise HTTPException(400, f"{info['reason']}. Details: {info['detail']}. Suggestion: {info['suggestion']}")
 
     record_download(request.state.username, groups, results, "email")
-    consume_download_credentials()
     return {"ok": True, "message": f"Seed list sent to {email}"}
 
 

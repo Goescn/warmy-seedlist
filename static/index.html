@@ -370,7 +370,7 @@ function renderStatusBar() {
     { label: 'Warmy', ok: status.warmy_ready },
     { label: 'Download', ok: status.ready, text: status.ready ? '✅ Ready' : '❌ Not ready' },
     { label: 'Groups', ok: status.groups_count > 0, text: `${status.groups_count}` },
-    { label: 'Status', ok: status.ready, text: status.ready ? '✅ Enter approved sender and Split ID' : '⚠️ Ask admin to enable a one-time download' },
+    { label: 'Status', ok: status.ready, text: status.ready ? '✅ Enter approved sender and Split ID' : '⚠️ Ask admin to finish Warmy setup' },
   ];
   document.getElementById('status-bar').innerHTML = items.map(i =>
     `<div class="status-item"><div class="label">${i.label}</div><div class="value ${i.ok ? 'ok' : 'no'}">${i.text || (i.ok ? '✅ Set' : '❌ Not set')}</div></div>`
