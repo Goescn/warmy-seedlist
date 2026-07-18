@@ -73,6 +73,7 @@
   .group-info { flex: 1; }
   .group-name { font-weight: 600; font-size: 13px; }
   .group-id { font-size: 12px; color: var(--text-dim); }
+  .history-empty { color: var(--text-dim); font-size: 12px; padding: 4px 0; }
 
   .toggle { position: relative; width: 38px; height: 20px; background: var(--border); border-radius: 10px; cursor: pointer; transition: background 0.2s; flex-shrink: 0; }
   .toggle.active { background: var(--accent); }
@@ -169,10 +170,10 @@
       <span id="groups-status" class="badge badge-red">0</span>
     </div>
     <div id="sec-groups" class="section-body hidden">
-      <p class="text-dim text-sm mb-8">Each Split Group maps to one Warmy sender.</p>
+      <p class="text-dim text-sm mb-8">Each Split Group maps one allowed sender to one Warmy Split ID.</p>
       <div class="flex gap-8 mb-8">
         <input id="new-split-id" placeholder="Split ID" style="flex:1;" />
-        <input id="new-sender-name" placeholder="Display name" style="flex:2;" />
+        <input id="new-sender-name" placeholder="Allowed sender" style="flex:2;" />
         <button class="btn btn-primary btn-sm" onclick="addGroup()">+ Add</button>
       </div>
       <div id="group-list"></div>
@@ -204,8 +205,17 @@
       <span class="badge badge-green">Download</span>
     </div>
     <div id="sec-run" class="section-body hidden">
+      <div class="input-group-2 mb-8">
+        <div class="input-row">
+          <label>Sender</label>
+          <input id="run-sender" placeholder="sender@example.com" />
+        </div>
+        <div class="input-row">
+          <label>Split ID</label>
+          <input id="run-split-id" placeholder="Warmy Split ID" />
+        </div>
+      </div>
       <div class="flex gap-8 mb-8">
-        <input id="run-group-id" placeholder="Sender email/name or Split ID (blank = all saved groups)" style="flex:2;" />
         <button id="btn-download" class="btn btn-success" onclick="downloadSeedlists()">⬇ Download Excel</button>
       </div>
       <div class="input-group-2">
@@ -225,6 +235,18 @@
     </div>
   </div>
 
+  <!-- Download History -->
+  <div class="card user-only">
+    <div class="section-title" onclick="toggleSection('sec-history')">
+      <span class="arrow">▶</span>
+      <span>My Downloads</span>
+      <span id="downloads-status" class="badge badge-dim">0</span>
+    </div>
+    <div id="sec-history" class="section-body hidden">
+      <div id="download-history"></div>
+    </div>
+  </div>
+
   <!-- Logs -->
   <div class="card admin-only">
     <div class="card-header">
@@ -239,6 +261,7 @@
 const API = '';
 let config = null, status = null;
 let currentUser = null;
+let downloads = [];
 
 let toastTimer = null;
 function toast(msg, type = 'info') {
@@ -265,6 +288,7 @@ async function loadAll(opts = {}) {
     await loadUsers();
     await loadLogs();
   }
+  await loadMyDownloads();
   if (snapshot) restoreFormValues(snapshot);
 }
 
@@ -287,6 +311,7 @@ function renderAuthUI() {
     meta.textContent = '';
   }
   document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !isAdmin()));
+  document.querySelectorAll('.user-only').forEach(el => el.classList.toggle('hidden', !currentUser || isAdmin()));
 }
 
 async function logout() {
@@ -318,7 +343,7 @@ function captureFormValues() {
   const ids = [
     'warmy-api-key', 'warmy-holder-uid',
     'new-split-id', 'new-sender-name',
-    'run-group-id', 'new-username', 'new-password',
+    'run-sender', 'run-split-id', 'new-username', 'new-password',
     'self-email', 'self-email-password'
   ];
   return Object.fromEntries(ids.map(id => {
@@ -345,11 +370,48 @@ function renderStatusBar() {
     { label: 'Warmy', ok: status.warmy_ready },
     { label: 'Download', ok: status.ready, text: status.ready ? '✅ Ready' : '❌ Not ready' },
     { label: 'Groups', ok: status.groups_count > 0, text: `${status.groups_count}` },
-    { label: 'Status', ok: status.ready, text: status.ready ? '✅ Enter sender or use saved groups' : '⚠️ Ask admin to enable a one-time download' },
+    { label: 'Status', ok: status.ready, text: status.ready ? '✅ Enter approved sender and Split ID' : '⚠️ Ask admin to enable a one-time download' },
   ];
   document.getElementById('status-bar').innerHTML = items.map(i =>
     `<div class="status-item"><div class="label">${i.label}</div><div class="value ${i.ok ? 'ok' : 'no'}">${i.text || (i.ok ? '✅ Set' : '❌ Not set')}</div></div>`
   ).join('');
+}
+
+async function loadMyDownloads() {
+  const card = document.querySelector('.user-only');
+  if (!currentUser || isAdmin()) {
+    downloads = [];
+    if (card) card.classList.add('hidden');
+    return;
+  }
+  try {
+    const r = await fetch(API + '/api/downloads/mine');
+    const data = await r.json();
+    downloads = data.downloads || [];
+  } catch(e) {
+    downloads = [];
+  }
+  renderDownloadHistory();
+}
+
+function renderDownloadHistory() {
+  const list = document.getElementById('download-history');
+  const badge = document.getElementById('downloads-status');
+  if (!list || !badge) return;
+  badge.textContent = `${downloads.length}`;
+  badge.className = downloads.length ? 'badge badge-green' : 'badge badge-dim';
+  if (!downloads.length) {
+    list.innerHTML = '<div class="history-empty">No downloads yet.</div>';
+    return;
+  }
+  list.innerHTML = downloads.map(item => `
+    <div class="group-row">
+      <div class="group-info">
+        <div class="group-name">${esc(item.sender || item.name || 'Sender')}</div>
+        <div class="group-id">Split ID: ${esc(item.split_id)} · ${esc(item.delivery || 'download')} · ${esc(item.downloaded_at || '')} · ${Number(item.count || 0)} seeds</div>
+      </div>
+    </div>
+  `).join('');
 }
 
 function renderConfig() {
@@ -514,15 +576,17 @@ function filenameFromDisposition(header) {
 
 async function downloadSeedlists() {
   if (!status?.ready) { toast('Warmy setup is missing. Download is not available yet.', 'error'); return; }
+  const sender = document.getElementById('run-sender').value.trim();
+  const splitId = document.getElementById('run-split-id').value.trim();
+  if (!sender || !splitId) { toast('Please enter both Sender and Split ID', 'error'); return; }
   const btn = document.getElementById('btn-download');
   btn.disabled = true;
   document.getElementById('run-status').classList.remove('hidden');
   try {
-    const groupId = document.getElementById('run-group-id').value.trim() || null;
     const r = await fetch(API+'/api/download', {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({group_id:groupId})
+      body:JSON.stringify({sender, split_id: splitId})
     });
     if (!r.ok) {
       let message = 'Download failed';
@@ -544,6 +608,7 @@ async function downloadSeedlists() {
     URL.revokeObjectURL(url);
     toast('✅ Download started');
     await loadStatus();
+    await loadMyDownloads();
     if (isAdmin()) await loadConfig();
   } catch(e) {
     toast('Download failed: '+e.message, 'error');
@@ -557,17 +622,19 @@ async function emailSeedlistsToSelf() {
   if (!status?.ready) { toast('Warmy setup is missing. Email delivery is not available yet.', 'error'); return; }
   const email = document.getElementById('self-email').value.trim();
   const password = document.getElementById('self-email-password').value;
+  const sender = document.getElementById('run-sender').value.trim();
+  const splitId = document.getElementById('run-split-id').value.trim();
   if (!email || !password) { toast('Please enter your Tencent Enterprise email and SMTP password', 'error'); return; }
+  if (!sender || !splitId) { toast('Please enter both Sender and Split ID', 'error'); return; }
 
   const btn = document.getElementById('btn-email-self');
   btn.disabled = true;
   document.getElementById('run-status').classList.remove('hidden');
   try {
-    const groupId = document.getElementById('run-group-id').value.trim() || null;
     const r = await fetch(API+'/api/email-self', {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({email,password,group_id:groupId})
+      body:JSON.stringify({email, password, sender, split_id: splitId})
     });
     const data = await r.json();
     if (!r.ok) {
@@ -577,6 +644,7 @@ async function emailSeedlistsToSelf() {
     toast('✅ ' + (data.message || 'Email sent'));
     document.getElementById('self-email-password').value = '';
     await loadStatus();
+    await loadMyDownloads();
     if (isAdmin()) await loadConfig();
   } catch(e) {
     toast('Email delivery failed: '+e.message, 'error');

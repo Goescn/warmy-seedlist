@@ -101,7 +101,11 @@ def verify_password(password, salt, expected_hash):
 
 
 def public_user(user):
-    return {"username": user.get("username", ""), "role": user.get("role", "user")}
+    return {
+        "username": user.get("username", ""),
+        "role": user.get("role", "user"),
+        "downloads_count": len(user.get("downloads", [])),
+    }
 
 
 def authenticate_basic(auth_header):
@@ -203,12 +207,16 @@ class ScheduleConfig(BaseModel):
     timezone: str = "Asia/Shanghai"
 
 class FetchRequest(BaseModel):
+    sender: Optional[str] = None
+    split_id: Optional[str] = None
     group_id: Optional[str] = None
     target_email: Optional[str] = None
 
 class EmailSelfRequest(BaseModel):
     email: str
     password: str
+    sender: Optional[str] = None
+    split_id: Optional[str] = None
     group_id: Optional[str] = None
 
 class UserCreateRequest(BaseModel):
@@ -326,7 +334,7 @@ async def config_status():
     s["email_delivery_ready"] = smtp_ready and email_set
     s["delivery_ready"] = s["email_delivery_ready"] or feishu_ready
     s["saved_groups_ready"] = s["groups_count"] > 0
-    s["ready"] = s["warmy_ready"]
+    s["ready"] = s["warmy_ready"] and s["saved_groups_ready"]
     return s
 
 
@@ -458,9 +466,64 @@ async def delete_user(username: str, request: Request):
     return {"ok": True}
 
 
+@app.get("/api/downloads/mine")
+async def my_downloads(request: Request):
+    if request.state.role == "admin":
+        return {"downloads": []}
+    cfg = load_config()
+    for user in cfg.get("users", []):
+        if user.get("username") == request.state.username:
+            downloads = user.get("downloads", [])
+            return {"downloads": list(reversed(downloads[-50:]))}
+    return {"downloads": []}
+
+
 # ─── Fetch / Run ──────────────────────────────────────
 
-def resolve_groups(cfg, group_id=None):
+def normalize_token(value):
+    return str(value or "").strip()
+
+
+def normalize_sender(value):
+    return normalize_token(value).lower()
+
+
+def group_sender_values(group):
+    values = [
+        group.get("name", ""),
+        group.get("sender", ""),
+        group.get("sender_email", ""),
+        group.get("email", ""),
+    ]
+    return [normalize_sender(value) for value in values if normalize_token(value)]
+
+
+def find_approved_group(cfg, sender, split_id):
+    wanted_sender = normalize_sender(sender)
+    wanted_split = normalize_token(split_id)
+    if not wanted_sender or not wanted_split:
+        raise HTTPException(400, "Sender and Split ID are both required")
+
+    for group in cfg.get("groups", []):
+        if not group.get("enabled", True):
+            continue
+        if normalize_token(group.get("split_id")) != wanted_split:
+            continue
+        if wanted_sender in group_sender_values(group):
+            return {
+                "split_id": wanted_split,
+                "name": group.get("name") or sender,
+                "sender": sender,
+            }
+
+    raise HTTPException(403, "Sender and Split ID do not match an enabled Split Group approved by admin")
+
+
+def resolve_groups(cfg, group_id=None, sender=None, split_id=None, require_approved=False):
+    if sender or split_id:
+        return [find_approved_group(cfg, sender, split_id)]
+    if require_approved:
+        raise HTTPException(400, "Sender and Split ID are both required")
     if group_id:
         token = group_id.strip()
         for group in cfg.get("groups", []):
@@ -653,18 +716,49 @@ def package_seedlist_files(results, output_dir, ts):
     return {"filepath": str(zip_path), "filename": zip_name, "media_type": "application/zip"}
 
 
+def record_download(username, groups, results, delivery):
+    if not username or username == ADMIN_USER:
+        return
+
+    cfg = load_config()
+    for user in cfg.get("users", []):
+        if user.get("username") != username:
+            continue
+        user.setdefault("downloads", [])
+        result_by_split = {str(item["split_id"]): item for item in results}
+        for group in groups:
+            sid = str(group["split_id"])
+            result = result_by_split.get(sid, {})
+            user["downloads"].append({
+                "sender": group.get("sender") or group.get("name") or "",
+                "name": group.get("name") or "",
+                "split_id": sid,
+                "count": result.get("count", 0),
+                "delivery": delivery,
+                "downloaded_at": datetime.now().isoformat(timespec="seconds"),
+            })
+        user["downloads"] = user["downloads"][-100:]
+        save_config(cfg)
+        return
+
+
 def consume_download_credentials():
     cfg = load_config()
     cfg.setdefault("warmy", {})
     cfg["warmy"]["holder_uid"] = ""
-    cfg["groups"] = []
     save_config(cfg)
 
 
 @app.post("/api/download")
-async def download_seedlists(req: FetchRequest):
+async def download_seedlists(req: FetchRequest, request: Request):
     cfg = load_config()
-    groups = resolve_groups(cfg, req.group_id)
+    groups = resolve_groups(
+        cfg,
+        req.group_id,
+        req.sender,
+        req.split_id,
+        require_approved=request.state.role != "admin",
+    )
     ensure_download_ready(cfg, groups)
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -679,13 +773,14 @@ async def download_seedlists(req: FetchRequest):
         raise HTTPException(400, "No files were generated")
 
     artifact = package_seedlist_files(results, out_dir, ts)
+    record_download(request.state.username, groups, results, "download")
     consume_download_credentials()
 
     return FileResponse(artifact["filepath"], media_type=artifact["media_type"], filename=artifact["filename"])
 
 
 @app.post("/api/email-self")
-async def email_seedlists_to_self(req: EmailSelfRequest):
+async def email_seedlists_to_self(req: EmailSelfRequest, request: Request):
     email = req.email.strip()
     if not email or "@" not in email:
         raise HTTPException(400, "Enter a valid email address")
@@ -693,7 +788,13 @@ async def email_seedlists_to_self(req: EmailSelfRequest):
         raise HTTPException(400, "Enter the email SMTP password or app password")
 
     cfg = load_config()
-    groups = resolve_groups(cfg, req.group_id)
+    groups = resolve_groups(
+        cfg,
+        req.group_id,
+        req.sender,
+        req.split_id,
+        require_approved=request.state.role != "admin",
+    )
     ensure_download_ready(cfg, groups)
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -722,6 +823,7 @@ async def email_seedlists_to_self(req: EmailSelfRequest):
         info = describe_smtp_error(e, "smtp.exmail.qq.com", 465, email)
         raise HTTPException(400, f"{info['reason']}. Details: {info['detail']}. Suggestion: {info['suggestion']}")
 
+    record_download(request.state.username, groups, results, "email")
     consume_download_credentials()
     return {"ok": True, "message": f"Seed list sent to {email}"}
 
